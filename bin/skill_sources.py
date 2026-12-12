@@ -1,0 +1,133 @@
+"""读取白名单、取固定 Git 对象、构造不执行代码的技能副本。"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+
+from settings import SOURCE
+
+REGISTRY = SOURCE / "skill-registry"
+NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+SHA = re.compile("[0-9a-f]{40}")
+
+
+def read_toml(path):
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"缺少配置或路径含链接 {path}")
+    with path.open("rb") as stream:
+        return tomllib.load(stream)
+
+
+def catalog():
+    sources = read_toml(REGISTRY / "sources.toml")
+    versions = read_toml(REGISTRY / "versions.lock.toml")
+    aliases = read_toml(REGISTRY / "aliases.toml")
+    if sources.keys() != versions.keys() or sources.keys() != aliases.keys():
+        raise ValueError("来源、别名和版本锁的包名不一致")
+    seen = set()
+    for key, spec in sources.items():
+        spec.update(versions[key])
+        if not NAME.fullmatch(key) or not re.fullmatch(r"[\w-]+/[\w-]+", spec["repository"], re.ASCII):
+            raise ValueError("不支持的包或 GitHub 仓库名称")
+        if not SHA.fullmatch(spec["commit"]) or spec["license"] != "MIT":
+            raise ValueError(f"需要完整提交和已审核的 MIT 许可 {key}")
+        names = {}
+        for name in spec["skills"]:
+            alias = aliases[key]["prefix"] + name
+            if not NAME.fullmatch(name) or not NAME.fullmatch(alias) or len(alias) > 64 or alias in seen:
+                raise ValueError(f"名称冲突或无效 {alias}")
+            seen.add(alias)
+            names[name] = alias
+        spec["names"] = names
+        spec["url"] = "https://github.com/" + spec["repository"] + ".git"
+    return sources
+
+
+def git(folder, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return subprocess.check_output(
+        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(folder), *args],
+        env=env, timeout=120, stderr=subprocess.PIPE).decode().strip()
+
+
+def fetch(folder, spec):
+    git(folder, "init", "-q", "--bare", "--template=")
+    git(folder, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", spec["url"], spec["commit"])
+    if git(folder, "rev-parse", "--verify", "FETCH_HEAD^{commit}") != spec["commit"]:
+        raise ValueError("远端提交与锁文件不符")
+    archive = folder / "source.tar"
+    git(folder, "archive", "--format=tar", "--output=" + str(archive), spec["commit"])
+    return archive
+
+
+def extract(archive, dest):
+    total = 0
+    with tarfile.open(archive, "r:") as stream:
+        for entry in stream:
+            path = Path(entry.name)
+            if not path.parts or path.parts[0] not in {"LICENSE", "skills", "docs", "references", "agents", "scripts"}:
+                continue
+            if path.is_absolute() or any(p.casefold() in ("..", ".git") for p in path.parts):
+                raise ValueError(f"无效上游路径 {path}")
+            if entry.isdir():
+                continue
+            total += entry.size
+            if not entry.isfile() or total > 32 * 1024 * 1024:
+                raise ValueError(f"仅允许普通文件，包上限 32 MiB {path}")
+            target = dest / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with stream.extractfile(entry) as src, target.open("xb") as out:
+                out.write(src.read())
+            target.chmod(0o700 if entry.mode & 0o111 else 0o600)
+    if not (dest / "LICENSE").is_file() or "MIT License" not in (dest / "LICENSE").read_text():
+        raise ValueError("缺少预期的许可证")
+
+
+def namespace(dest, names):
+    root = dest / "skills"
+    if set(names) != {p.parent.name for p in root.glob("*/SKILL.md")}:
+        raise ValueError("技能目录与登记清单不同，请审核上游版本")
+    # 仅替换技能调用和技能目录，不改变普通文本、命令参数或外部 URL。
+    token = re.compile(r"(?P<lead>\.\./|skills/|(?<![\w.:/-])[/\x24])(?P<skill>"
+                       + "|".join(map(re.escape, names)) + r")(?![\w-])")
+    for file in dest.rglob("*.md"):
+        text = file.read_text()
+        if file.name == "SKILL.md" and file.parent.parent == root:
+            name = file.parent.name
+            if not text.startswith(f"---\nname: {name}\n"):
+                raise ValueError(f"上游技能名与目录不一致 {name}")
+            text = text.replace(f"name: {name}\n", f"name: {names[name]}\n", 1)
+        if any(a != b for a, b in names.items()):
+            text = token.sub(lambda m: m["lead"] + names[m["skill"]], text)
+        file.write_text(text)
+    for name, alias in names.items():
+        if name != alias:
+            (root / name).rename(root / alias)
+
+
+def build(spec, dest):
+    with tempfile.TemporaryDirectory() as tmp:
+        extract(fetch(Path(tmp).resolve(), spec), dest)
+    namespace(dest, spec["names"])
+    (dest / "origin.json").write_text(json.dumps({k: spec[k] for k in ("repository", "commit", "version")}, indent=2))
+
+
+def fingerprint(folder):
+    digest = hashlib.sha256()
+    if not folder.is_dir() or folder.resolve() != folder:
+        raise ValueError(f"包目录无效 {folder}")
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError(f"不受支持的文件 {path}")
+        if path.is_file():
+            digest.update(os.fsencode(path.relative_to(folder)) + b"\0")
+            digest.update(bytes([bool(path.stat().st_mode & 0o111)]))
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()

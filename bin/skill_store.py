@@ -1,0 +1,163 @@
+"""技能包保存在独立版本目录，宿主只持有链接。仅切换已登记且未变化的入口。"""
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from settings import CFG
+from skill_sources import build, catalog, fingerprint, NAME, SHA
+
+HOME = Path.home().resolve()
+STORE = HOME / ".local/share/ai-dev-workflow/skill-packs"
+HOSTS = {"codex": ".agents/skills", "antigravity": ".gemini/config/skills",
+         "claude": ".claude/skills", "gemini": ".gemini/skills"}
+
+
+def state():
+    path = STORE / "installed.json"
+    if not os.path.lexists(path):
+        return {}
+    if path.resolve() != path or not path.is_file():
+        raise ValueError("技能安装记录路径异常")
+    data = json.loads(path.read_text())
+    for key, item in data.items():
+        if not NAME.fullmatch(key) or not SHA.fullmatch(item["commit"]) or not all(
+                NAME.fullmatch(n) for n in item["skills"]) or not all(host in HOSTS for host in item["agents"]):
+            raise ValueError(f"技能记录无效 {key}")
+        if len(item["digest"]) != 64 or any(c not in "0123456789abcdef" for c in item["digest"]):
+            raise ValueError(f"技能摘要无效 {key}")
+    return data
+
+
+def links(packages):
+    result = {}
+    for key, item in packages.items():
+        for host in item["agents"]:
+            for name in item["skills"]:
+                link = HOME / HOSTS[host] / name
+                if link in result:
+                    raise ValueError(f"重复入口 {link}")
+                result[link] = STORE / key / item["digest"] / "skills" / name
+    return result
+
+
+def issues(packages):
+    for key, item in packages.items():
+        root = STORE / key / item["digest"]
+        if not root.is_dir() or fingerprint(root) != item["digest"]:
+            yield f"技能包缺失或存在本地修改 {key}"
+    for link, target in links(packages).items():
+        if not link.is_symlink() or link.resolve() != target or not (target / "SKILL.md").is_file():
+            yield f"入口偏离或失效 {link}"
+
+
+@contextmanager
+def exclusive():
+    if STORE.resolve() != STORE:
+        raise ValueError("技能目录含链接")
+    STORE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(STORE, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def activate(old, new):
+    before, after = links(old), links(new)
+    changed = []
+    try:
+        for link, target in after.items():
+            if before.get(link) == target:
+                continue
+            link.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if link.parent.resolve() != link.parent:
+                raise ValueError(f"入口父目录含链接 {link}")
+            if link in before:
+                if not link.is_symlink() or link.resolve() != before[link]:
+                    raise ValueError(f"入口已变化 {link}")
+                link.unlink()
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except BaseException:
+                if link in before and not os.path.lexists(link):
+                    link.symlink_to(before[link])
+                raise
+            changed.append(link)
+        problems = list(issues(new))
+        if problems:
+            raise ValueError("\n".join(problems))
+        with tempfile.NamedTemporaryFile("w", dir=STORE, delete=False) as tmp:
+            json.dump(new, tmp, indent=2, sort_keys=True)
+        os.replace(tmp.name, STORE / "installed.json")
+    except BaseException:
+        for link in reversed(changed):
+            if link.is_symlink() and link.resolve() == after[link]:
+                link.unlink()
+                if link in before:
+                    link.symlink_to(before[link])
+        raise
+
+
+def install(selection, dry_run=False, update=False):
+    if not CFG["agents"]["skills"] or not CFG["agents"]["enabled"]:
+        raise ValueError("请先在工作流配置启用宿主和 Skills")
+    specs = catalog()
+    previous = state()
+    problems = list(issues(previous))
+    new = dict(previous)
+    todo = []
+    for key, selected in selection.items():
+        if key not in specs:
+            raise ValueError(f"未知技能包 {key}")
+        spec = specs[key]
+        if not selected or not set(selected) <= set(spec["names"]):
+            raise ValueError(f"检查技能选择 {key}")
+        old = previous.get(key, {})
+        aliases = sorted(set(old.get("skills", [])) | {spec["names"][s] for s in selected})
+        if not set(aliases) <= set(spec["names"].values()):
+            raise ValueError(f"上游移除了已有技能，请人工处理 {key}")
+        item = dict(commit=spec["commit"], version=spec["version"], digest=old.get("digest", ""),
+                    skills=aliases, agents=sorted(set(CFG["agents"]["enabled"]) | set(old.get("agents", []))))
+        if not old or old["commit"] != spec["commit"]:
+            if old and not update:
+                raise ValueError(f"{key} 已安装版本不同，请先核对后使用 update")
+            todo.append(key)
+        new[key] = item
+        print(key, spec["version"], spec["commit"][:12], len(aliases), "项", ", ".join(item["agents"]))
+    before = links(previous)
+    for link in links(new):
+        if link not in before and (os.path.lexists(link) or link.parent.resolve() != link.parent):
+            problems.append(f"保留已有入口或链接 {link}")
+        if link not in before and link.parent == HOME / HOSTS["codex"] and os.path.lexists(HOME / ".codex/skills" / link.name):
+            problems.append(f"存在同名 Codex 技能 {link.name}")
+    if problems:
+        raise ValueError("\n".join(problems))
+    if dry_run:
+        print("只读预览，未下载或写入")
+        return
+    if new == previous:
+        print("已安装，无需更新")
+        return
+    with exclusive(), tempfile.TemporaryDirectory(dir=STORE) as temp:
+        if state() != previous:
+            raise ValueError("安装清单已改变，请重试")
+        for key in todo:
+            draft = Path(temp) / key
+            build(specs[key], draft)
+            digest = fingerprint(draft)
+            new[key]["digest"] = digest
+            dest = STORE / key / digest
+            if dest.resolve() != dest:
+                raise ValueError(f"技能包路径异常 {key}")
+            if dest.exists():
+                if fingerprint(dest) != digest:
+                    raise ValueError(f"已缓存目录有本地修改 {key}")
+            else:
+                dest.parent.mkdir(mode=0o700, exist_ok=True)
+                draft.rename(dest)
+        activate(previous, new)
+    print("已核对技能包和入口，重启宿主后检查加载情况")
