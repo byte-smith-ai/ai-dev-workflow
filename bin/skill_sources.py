@@ -146,3 +146,36 @@ def fingerprint(folder):
             digest.update(bytes([bool(path.stat().st_mode & 0o111)]))
             digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
+
+
+def overlay(path, spec, dest):
+    """只接受锁定版本对应的行差异，且仅限包内的说明与宿主元数据。"""
+    data = json.loads(path.read_text())
+    if data["commit"] != spec["commit"]:
+        raise ValueError(f"个人差异针对另一版本，请重新审查 {path.name}")
+    for name, change in data["files"].items():
+        rel = Path(name)
+        parts = rel.parts
+        if (not parts or rel.is_absolute() or any(part.startswith(".") for part in parts)
+                or not (len(parts) >= 3 and parts[0] == "skills" and parts[1] in spec["names"].values()
+                        or name == "references/definition-of-done.md")
+                or not (rel.suffix == ".md" or parts[-2:] == ("agents", "openai.yaml"))):
+            raise ValueError(f"拒绝非技能文档路径 {name}")
+        file = dest / rel
+        if file.resolve() != file:
+            raise ValueError(f"拒绝写入链接 {name}")
+        before = file.read_text() if file.exists() else ""
+        if hashlib.sha256(before.encode()).hexdigest() != change["before"]:
+            raise ValueError(f"个人差异基线不一致 {name}")
+        lines = before.splitlines(keepends=True)
+        last = len(lines)
+        for start, end, replacement in reversed(change["edits"]):
+            if not 0 <= start <= end <= last or not isinstance(replacement, str):
+                raise ValueError(f"行范围异常 {name}")
+            lines[start:end] = [replacement]
+            last = start
+        result = "".join(lines)
+        if file.name == "SKILL.md" and not result.startswith(f"---\nname: {parts[1]}\n"):
+            raise ValueError(f"差异改变了技能身份 {name}")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(result)

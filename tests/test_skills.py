@@ -96,3 +96,21 @@ class Skills(unittest.TestCase):
             store.install({"builtin": ["workflow-test-first", "workflow-architecture"]})
             self.assertEqual(len(store.links(store.state())), 4)
             fetch.assert_not_called()
+
+    def test_overlay_requires_exact_text_and_pinned_commit(self):
+        import hashlib
+        import json
+        target = "skills/demo-one/SKILL.md"
+        text = "---\nname: demo-one\ndescription: /demo-one\n---\n[see](../demo-two/SKILL.md)"
+        delta = {"before": hashlib.sha256(text.encode()).hexdigest(), "edits": [[2, 3, "description: 定制说明\n"]]}
+        path = self.home / "demo.json"
+        for name, rev in [(target, "b"*40), ("skills/demo-one/../../outside.md", "a"*40),
+                          ("skills/demo-one/run.sh", "a"*40), ("skills/demo-one/missing.md", "a"*40)]:
+            path.write_text(json.dumps(dict(commit=rev, files={name: delta})))
+            with self.assertRaises(ValueError):
+                store.install({"demo": ["one"]}, overrides={"demo": path})
+        path.write_text(json.dumps(dict(commit="a"*40, files={target: delta})))
+        store.install({"demo": ["one"]}, overrides={"demo": path})
+        self.assertIn("定制说明", (self.home / ".agents" / target).read_text())
+        with self.assertRaisesRegex(ValueError, "个人差异"):
+            store.install({"demo": ["one"]}, update=True)

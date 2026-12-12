@@ -1,6 +1,7 @@
 """技能包保存在独立版本目录，宿主只持有链接。仅切换已登记且未变化的入口。"""
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import re
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 import tempfile
 
 from settings import CFG
-from skill_sources import build, catalog, fingerprint, NAME, SHA
+from skill_sources import build, catalog, fingerprint, NAME, SHA, overlay
 
 HOME = Path.home().resolve()
 STORE = HOME / ".local/share/ai-dev-workflow/skill-packs"
@@ -103,7 +104,8 @@ def activate(old, new):
         raise
 
 
-def install(selection, dry_run=False, update=False):
+def install(selection, dry_run=False, update=False, overrides=None):
+    overrides = overrides or {}
     if not CFG["agents"]["skills"] or not CFG["agents"]["enabled"]:
         raise ValueError("请先在工作流配置启用宿主和 Skills")
     specs = catalog()
@@ -123,7 +125,14 @@ def install(selection, dry_run=False, update=False):
             raise ValueError(f"上游移除了已有技能，请人工处理 {key}")
         item = dict(commit=spec["commit"], version=spec["version"], digest=old.get("digest", ""),
                     skills=aliases, agents=sorted(set(CFG["agents"]["enabled"]) | set(old.get("agents", []))))
-        if not old or old["commit"] != spec["commit"]:
+        if key in overrides:
+            path = overrides[key]
+            if not path.is_file() or path.resolve() != path:
+                raise ValueError(f"差异文件不可用 {key}")
+            item["overlay"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if old.get("overlay") and key not in overrides:
+            raise ValueError(f"{key} 已有个人差异，请使用原个人配置更新")
+        if not old or old["commit"] != spec["commit"] or old.get("overlay") != item.get("overlay"):
             if old and not update:
                 raise ValueError(f"{key} 已安装版本不同，请先核对后使用 update")
             todo.append(key)
@@ -149,6 +158,10 @@ def install(selection, dry_run=False, update=False):
         for key in todo:
             draft = Path(temp) / key
             build(specs[key], draft)
+            if key in overrides:
+                overlay(overrides[key], specs[key], draft)
+                if hashlib.sha256(overrides[key].read_bytes()).hexdigest() != new[key]["overlay"]:
+                    raise ValueError(f"差异文件在安装期间发生变化 {key}")
             digest = fingerprint(draft)
             new[key]["digest"] = digest
             dest = STORE / key / digest
