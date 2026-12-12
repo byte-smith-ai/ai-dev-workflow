@@ -45,6 +45,11 @@ def catalog():
             names[name] = alias
         spec["names"] = names
         spec["url"] = "https://github.com/" + spec["repository"] + ".git"
+    builtin = REGISTRY / "builtin"
+    names = {p.parent.name: p.parent.name for p in sorted(builtin.glob("*/SKILL.md"))}
+    if not names or seen.intersection(names) or any(not NAME.fullmatch(n) for n in names):
+        raise ValueError("通用技能缺失或与上游重名")
+    sources["builtin"] = dict(names=names, version="bundled", commit=fingerprint(builtin))
     return sources
 
 
@@ -113,6 +118,16 @@ def namespace(dest, names):
 
 
 def build(spec, dest):
+    if "url" not in spec:
+        for name in spec["names"]:
+            source = REGISTRY / "builtin" / name / "SKILL.md"
+            entry = dest / "skills" / name / "SKILL.md"
+            entry.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            data = source.read_text()
+            if not data.startswith(f"---\nname: {name}\n"):
+                raise ValueError(f"通用技能名称错误 {name}")
+            entry.write_text(data)
+        return
     with tempfile.TemporaryDirectory() as tmp:
         extract(fetch(Path(tmp).resolve(), spec), dest)
     namespace(dest, spec["names"])

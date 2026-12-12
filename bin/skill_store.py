@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import fcntl
 import json
+import re
 import os
 from pathlib import Path
 import tempfile
@@ -23,7 +24,7 @@ def state():
         raise ValueError("技能安装记录路径异常")
     data = json.loads(path.read_text())
     for key, item in data.items():
-        if not NAME.fullmatch(key) or not SHA.fullmatch(item["commit"]) or not all(
+        if not NAME.fullmatch(key) or not re.fullmatch("[0-9a-f]{64}" if key == "builtin" else SHA, item["commit"]) or not all(
                 NAME.fullmatch(n) for n in item["skills"]) or not all(host in HOSTS for host in item["agents"]):
             raise ValueError(f"技能记录无效 {key}")
         if len(item["digest"]) != 64 or any(c not in "0123456789abcdef" for c in item["digest"]):

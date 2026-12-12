@@ -20,7 +20,7 @@ class Skills(unittest.TestCase):
         self.repo = self.home / "upstream"
         self.repo.mkdir()
         (self.repo / "LICENSE").write_text("MIT License")
-        self.spec = dict(repository="example/demo", version="1", commit="a"*40,
+        self.spec = dict(url="https://github.com/example/demo.git", repository="example/demo", version="1", commit="a"*40,
                          names={"one": "demo-one", "two": "demo-two"})
         for name in self.spec["names"]:
             folder = self.repo / "skills" / name
@@ -89,3 +89,10 @@ class Skills(unittest.TestCase):
             store.install({"demo": ["one"]})
         self.assertFalse(os.path.lexists(self.home / ".agents/skills/demo-one"))
         self.assertEqual(store.state(), {})
+
+    def test_builtin_offline(self):
+        spec = sources.catalog()["builtin"]
+        with patch.object(store, "catalog", return_value={"builtin": spec}), patch.object(sources, "fetch") as fetch:
+            store.install({"builtin": ["workflow-test-first", "workflow-architecture"]})
+            self.assertEqual(len(store.links(store.state())), 4)
+            fetch.assert_not_called()
