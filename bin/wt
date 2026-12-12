@@ -4,13 +4,14 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
+import shutil
 import sys
 
 sys.dont_write_bytecode = True
 sys.path[0] = str(Path(__file__).resolve().parent)
 if sys.version_info < (3, 11):
     sys.exit("wt 需要 Python 3.11 或更新版本")
-from settings import ENV, GIT
+from settings import ENV, GIT, CFG, ROOT, SHARED
 from workspace import find, provide, source
 from tasks import task_command, branches, sync, monthly
 from snapshots import archive, restore
@@ -89,6 +90,21 @@ def main():
     elif args.action in ("qa", "dev"):
         provide(source(args.repo), ENV[args.action + "_directory"], ENV[args.action + "_prefix"], args.branch, args.create)
     else:
+        if args.action == "doctor" and not args.query:
+            print("Python", sys.version.split()[0], "工作区", ROOT, "共享目录", SHARED)
+            programs = ["git", *CFG["agents"]["enabled"]]
+            if CFG["development"]["java"]:
+                programs.extend(["java", "javac", "mvn"])
+            if CFG["development"]["frontend"]:
+                programs.extend(["node", "pnpm"])
+            for name in programs:
+                print(name, shutil.which("agy" if name == "antigravity" else name) or "未在 PATH 发现")
+            for d in (ROOT, SHARED):
+                if not d.is_dir():
+                    print("目录尚未建立", d)
+            for name in CFG["workspace"]["repositories"]:
+                if not (ROOT / name / ".git").is_dir():
+                    print("仓库尚未初始化", name)
         find(args.action, getattr(args, "query", None))
         if getattr(args, "monthly", False):
             monthly()
