@@ -1,0 +1,9 @@
+[workspace]
+root = "~/projects"
+[git]
+base_branch = "release"
+feature_pattern = "feature_{id}_{slug}"
+[integration]
+qa_prefix = "test"
+[agents]
+enabled = ["codex"]

@@ -1,0 +1,5 @@
+# 人类和 AI 阅读的默认权限说明。CLI 无法强制执行宿主权限。
+[policy]
+read = ["status", "review", "doctor", "cleanup --plan"]
+scoped_local = ["edit", "isolated-test", "create-worktree"]
+confirm = ["commit", "push", "deploy", "delete", "rewrite-history", "send", "production"]

@@ -1,0 +1,38 @@
+[workspace]
+root = "~/code"
+worktrees = "worktrees"
+docs = "docs"
+backup = "~/.local/share/ai-dev-workflow/backups"
+repositories = []
+
+[git]
+remote = "origin"
+base_branch = "main"
+feature_pattern = "dev_{id}_{slug}"
+hotfix_pattern = "hotfix_{id}_{slug}"
+
+[integration]
+qa_directory = "integration-qa"
+dev_directory = "integration-dev"
+qa_prefix = "qa"
+dev_prefix = "dev"
+
+[agents]
+enabled = ["codex", "antigravity"]
+skills = true
+global_rules = true
+
+[modules]
+templates = true
+automation = true
+
+[development]
+language = "zh-CN"
+java = true
+frontend = true
+
+[cleanup]
+inactive_worktree_days = 14
+inactive_branch_days = 30
+stash_review_days = 30
+archive_review_days = 90
