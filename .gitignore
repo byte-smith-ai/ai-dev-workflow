@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.env*
+*.local.toml
+config/local.toml
+private/
+*.bundle
+*.zip
+*.tar.gz
+*.log
+*.sql
+*.pem
+*.key
+.idea/
+.vscode/
