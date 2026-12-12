@@ -9,7 +9,7 @@ RULES = {
     "本机路径": re.compile(r"/(?:Users|home)/[a-zA-Z0-9_.-]+/"),
     "私网地址": re.compile(r"\b(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+\b"),
     "疑似凭据": re.compile(r"(?:gh[pousr]_[\w]{25,}|github_pat_[\w]{30,}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|https?://[^/\s]+:[^/\s]+@)"),
-    "疑似口令赋值": re.compile(r'''(?i)\b(?:password|secret|token|api_key)\s*[:=]\s*['"]?[a-z0-9/+_.=-]{10,}'''),
+    "疑似口令赋值": re.compile(r'''(?i)\b(?:password|secret|token|api_key)\s*[:=]\s*(?!re\.compile\()['"]?[a-z0-9/+_.=-]{10,}'''),
     "疑似真实编号": re.compile(r"(?<![\w])\d{9,}(?![\w])"),
     "疑似个人邮箱": re.compile(r"[\w.+-]+@(?!(?:users\.noreply\.github\.com|example\.invalid)\b)[\w.-]+\.[a-zA-Z]{2,}"),
 }

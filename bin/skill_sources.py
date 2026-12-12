@@ -95,7 +95,7 @@ def namespace(dest, names):
     if set(names) != {p.parent.name for p in root.glob("*/SKILL.md")}:
         raise ValueError("技能目录与登记清单不同，请审核上游版本")
     # 仅替换技能调用和技能目录，不改变普通文本、命令参数或外部 URL。
-    token = re.compile(r"(?P<lead>\.\./|skills/|(?<![\w.:/-])[/\x24])(?P<skill>"
+    calls = re.compile(r"(?P<lead>\.\./|skills/|(?<![\w.:/-])[/\x24])(?P<skill>"
                        + "|".join(map(re.escape, names)) + r")(?![\w-])")
     for file in dest.rglob("*.md"):
         text = file.read_text()
@@ -105,7 +105,7 @@ def namespace(dest, names):
                 raise ValueError(f"上游技能名与目录不一致 {name}")
             text = text.replace(f"name: {name}\n", f"name: {names[name]}\n", 1)
         if any(a != b for a, b in names.items()):
-            text = token.sub(lambda m: m["lead"] + names[m["skill"]], text)
+            text = calls.sub(lambda m: m["lead"] + names[m["skill"]], text)
         file.write_text(text)
     for name, alias in names.items():
         if name != alias:
