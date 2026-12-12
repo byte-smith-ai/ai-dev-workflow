@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.pop("WT_CONFIG", None)
 os.environ.pop("WT_PROFILE", None)
 from settings import SOURCE, load
+from skill_store import HOSTS
 
 HOME = Path.home().resolve()
 STATE = HOME / ".local/share/ai-dev-workflow"
@@ -18,12 +19,8 @@ RUNTIME = STATE / "runtime"
 CURRENT = STATE / "installed.json"
 PREVIOUS = STATE / "previous.json"
 CLI = HOME / ".local/bin/wt"
-AGENTS = {
-    "codex": (".codex/AGENTS.md", ".agents/skills"),
-    "antigravity": (".gemini/config/AGENTS.md", ".gemini/config/skills"),
-    "gemini": (".gemini/GEMINI.md", ".gemini/skills"),
-    "claude": (".claude/CLAUDE.md", ".claude/skills"),
-}
+ENTRIES = {"codex": ".codex/AGENTS.md", "antigravity": ".gemini/config/AGENTS.md",
+           "gemini": ".gemini/GEMINI.md", "claude": ".claude/CLAUDE.md"}
 
 
 def read(path):
@@ -54,6 +51,16 @@ def manifest(profile, config):
         for src in sorted((SOURCE / folder).glob(pattern)):
             if src.name != "setup_workspace.py":
                 add(RUNTIME / src.relative_to(SOURCE), read(src))
+    for pattern in ("*.toml", "profiles/*.toml", "builtin/*/SKILL.md"):
+        for src in sorted((SOURCE / "skill-registry").glob(pattern)):
+            add(RUNTIME / src.relative_to(SOURCE), read(src))
+    if profile and (Path(profile) / "skills.toml").is_file():
+        from skills import read_selection, catalog
+        selection = Path(profile) / "skills.toml"
+        _, overrides = read_selection(selection, catalog())
+        add(RUNTIME / "skills.toml", read(selection))
+        for src in overrides.values():
+            add(RUNTIME / "overrides" / src.name, read(src))
     quote = lambda p: shlex.quote(str(p))
     launch = "#!/bin/sh\nset -eu\n"
     for name, src in (("WT_PROFILE", Path(profile) / "profile.toml" if profile else None),
@@ -71,7 +78,7 @@ def manifest(profile, config):
             shared += "\n" + read(prefs)
         add(root / "AGENTS.md", shared.replace("{{RUNTIME}}", str(RUNTIME)) + "\n默认语言 " + cfg["development"]["language"] + "\n")
         for name in agents["enabled"]:
-            entry, skills = AGENTS[name]
+            entry, skills = ENTRIES[name], HOSTS[name]
             if agents["global_rules"]:
                 add(HOME / entry, read(SOURCE / f"agents/{name}/entry.md").replace("{{ROOT}}", str(root)))
             if agents["skills"]:
@@ -99,8 +106,8 @@ def choose():
     print("回车沿用默认值。基础 Git 和 wt 始终安装。")
     agents = input("工具名用逗号分隔 [codex,antigravity]，仅 CLI 输入 none > ").strip() or "codex,antigravity"
     enabled = [] if agents == "none" else [n.strip() for n in agents.split(",")]
-    if not set(enabled) <= AGENTS.keys():
-        raise ValueError("可选工具 " + ", ".join(AGENTS))
+    if not set(enabled) <= ENTRIES.keys():
+        raise ValueError("可选工具 " + ", ".join(ENTRIES))
     def ask(module):
         return "false" if input(f"启用 {module} [Y/n] > ").lower() in ("n", "no") else "true"
     lines = ["[agents]", "enabled = " + json.dumps(enabled)]

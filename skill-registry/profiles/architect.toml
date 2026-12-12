@@ -1,0 +1,4 @@
+[packages]
+builtin = ["workflow-architecture", "workflow-module-boundaries", "workflow-system-review", "workflow-assumptions", "workflow-domain-model", "workflow-migration-plan"]
+pstack = ["architect", "blast-radius", "interrogate"]
+agent-skills = ["api-and-interface-design", "documentation-and-adrs"]

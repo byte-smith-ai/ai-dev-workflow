@@ -17,11 +17,13 @@ from tasks import task_command, branches, sync, monthly
 from snapshots import archive, restore
 from validation import guarded_command, run_check
 from reports import report
+import skills
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
+    skills.register(sub.add_parser("skills", help="选择、安装、检查、导出和恢复技能包"))
     sub.add_parser("dashboard", help="汇总需求、占用和本地引用")
     sub.add_parser("finish", help="只读收尾和归档核对").add_argument("task")
     for action in ("list", "status", "doctor", "cleanup"):
@@ -65,7 +67,9 @@ def main():
         cmd.add_argument("--create", action="store_true")
         cmd.add_argument("--branch")
     args = parser.parse_args()
-    if args.action in ("dashboard", "finish") or (args.action == "cleanup" and args.plan):
+    if args.action == "skills":
+        skills.run(args)
+    elif args.action in ("dashboard", "finish") or (args.action == "cleanup" and args.plan):
         report(args.action, getattr(args, "task", None))
     elif args.action == "sync":
         sync(args.repos, args.check)

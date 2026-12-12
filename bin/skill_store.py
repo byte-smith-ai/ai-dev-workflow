@@ -7,6 +7,7 @@ import re
 import os
 from pathlib import Path
 import tempfile
+import tomllib
 
 from settings import CFG
 from skill_sources import build, catalog, fingerprint, NAME, SHA, overlay
@@ -45,12 +46,29 @@ def links(packages):
     return result
 
 
-def issues(packages):
+def native(specs):
+    """区分启用的宿主插件与单纯留在缓存中的旧版本。"""
+    config = HOME / ".codex/config.toml"
+    if config.is_file():
+        with config.open("rb") as f:
+            plugins = tomllib.load(f).get("plugins", {})
+        for key in specs:
+            if key != "builtin" and any(n.split("@")[0] == key and v.get("enabled") is True
+                                        for n, v in plugins.items() if isinstance(v, dict)):
+                yield "codex", key
+    for key in specs:
+        if key != "builtin" and (HOME / ".gemini/config/plugins" / key / "skills").is_dir():
+            yield "antigravity", key
+
+
+def issues(packages, repair=False):
     for key, item in packages.items():
         root = STORE / key / item["digest"]
         if not root.is_dir() or fingerprint(root) != item["digest"]:
             yield f"技能包缺失或存在本地修改 {key}"
     for link, target in links(packages).items():
+        if repair and not os.path.lexists(link):
+            continue
         if not link.is_symlink() or link.resolve() != target or not (target / "SKILL.md").is_file():
             yield f"入口偏离或失效 {link}"
 
@@ -68,8 +86,10 @@ def exclusive():
         os.close(fd)
 
 
-def activate(old, new):
+def activate(old, new, repair=False):
     before, after = links(old), links(new)
+    if repair:
+        before = {p: dest for p, dest in before.items() if os.path.lexists(p)}
     changed = []
     try:
         for link, target in after.items():
@@ -104,13 +124,16 @@ def activate(old, new):
         raise
 
 
-def install(selection, dry_run=False, update=False, overrides=None):
+def install(selection, dry_run=False, update=False, overrides=None, repair=False):
     overrides = overrides or {}
     if not CFG["agents"]["skills"] or not CFG["agents"]["enabled"]:
         raise ValueError("请先在工作流配置启用宿主和 Skills")
     specs = catalog()
     previous = state()
-    problems = list(issues(previous))
+    problems = list(issues(previous, repair))
+    for host, key in native(specs):
+        if key in selection and host in CFG["agents"]["enabled"]:
+            problems.append(f"{host} 已有原生 {key} 插件，请只保留一个来源")
     new = dict(previous)
     todo = []
     for key, selected in selection.items():
@@ -149,7 +172,7 @@ def install(selection, dry_run=False, update=False, overrides=None):
     if dry_run:
         print("只读预览，未下载或写入")
         return
-    if new == previous:
+    if new == previous and all(os.path.lexists(p) for p in before):
         print("已安装，无需更新")
         return
     with exclusive(), tempfile.TemporaryDirectory(dir=STORE) as temp:
@@ -173,5 +196,5 @@ def install(selection, dry_run=False, update=False, overrides=None):
             else:
                 dest.parent.mkdir(mode=0o700, exist_ok=True)
                 draft.rename(dest)
-        activate(previous, new)
+        activate(previous, new, repair)
     print("已核对技能包和入口，重启宿主后检查加载情况")

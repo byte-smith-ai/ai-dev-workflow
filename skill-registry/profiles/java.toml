@@ -1,0 +1,3 @@
+[packages]
+builtin = ["workflow-technical-writing", "workflow-test-first", "workflow-simplify", "workflow-java-style", "workflow-java-performance", "workflow-spring-refactor", "workflow-spring-api", "workflow-spring-access", "workflow-migration-plan", "workflow-domain-model"]
+agent-skills = ["debugging-and-error-recovery", "code-review-and-quality"]

@@ -131,3 +131,48 @@ enabled = []
         self.assertFalse((self.home / "code/docs/templates").exists())
         self.call("install.sh", "--check")
         self.assertNotIn("javac", self.call(self.cli, "doctor"))
+
+    def test_skills_cli_and_personal_restore(self):
+        (self.home / "profile.toml").write_text('[agents]\nenabled=["codex"]\n')
+        choice = self.home / "skills.toml"
+        choice.write_text('[packages]\nbuiltin=["workflow-test-first"]\n')
+        self.call("install.sh", "--profile", self.home)
+        self.call("install.sh", "--check")
+        def skills(*args, **opts):
+            return self.call(self.cli, "skills", *args, **opts)
+        self.assertIn("workflow-test-first", skills("recommend", "--profile", "personal"))
+        self.assertIn("108", skills("recommend"))
+        for role in ("minimal", "java", "frontend", "architect", "full"):
+            self.assertIn("只读预览", skills("install", "--profile", role, "--dry-run"))
+        self.assertFalse((self.home / ".local/share/ai-dev-workflow/skill-packs").exists())
+        skills("restore")
+        entry = self.home / ".agents/skills/workflow-test-first"
+        self.assertTrue(entry.is_symlink())
+        self.assertIn("workflow-test-first", skills("list"))
+        self.assertIn("锁定版本一致", skills("outdated"))
+        self.assertIn("无需更新", skills("update", "builtin"))
+        skills("doctor")
+        saved = self.home / "export.toml"
+        skills("export", "--to", saved)
+        skills("export", "--to", saved, success=False)
+        self.assertNotIn(str(self.home), saved.read_text())
+        entry.unlink()
+        skills("doctor", success=False)
+        skills("restore", "--from", saved)
+        skills("doctor")
+        self.assertTrue(entry.is_symlink())
+        self.assertFalse((self.home / ".gemini").exists())
+        self.call("install.sh", "--check")
+
+    def test_skills_protect_native_plugin_and_reject_invalid_profile(self):
+        self.call("install.sh")
+        path = self.home / ".codex/config.toml"
+        path.write_text('[plugins."agent-skills@agent-skills"]\nenabled=true\n')
+        self.assertIn("原生", self.call(self.cli, "skills", "install", "agent-skills", "--dry-run", success=False))
+        self.assertIn("code-review-and-quality", self.call(self.cli, "skills", "export", "--discover"))
+        choice = self.home / "bad.toml"
+        for config in ('[packages]\npstack=["../escape"]', '[packages]\nbuiltin=["*"]\n[commits]\nbuiltin="bad"',
+                       '[packages]\npony=["*"]', '[packages]\npstack=["tdd"]\n[overrides]\npstack="absent"'):
+            choice.write_text(config)
+            self.call(self.cli, "skills", "restore", "--from", choice, success=False)
+        self.assertFalse((self.home / ".local/share/ai-dev-workflow/skill-packs").exists())

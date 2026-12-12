@@ -1,0 +1,4 @@
+[packages]
+builtin = ["workflow-technical-writing", "workflow-test-first", "workflow-simplify"]
+agent-skills = ["frontend-ui-engineering", "accessibility-engineering", "browser-testing-with-devtools", "performance-optimization", "debugging-and-error-recovery"]
+pstack = ["typescript-best-practices"]
