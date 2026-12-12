@@ -76,3 +76,58 @@ class Install(unittest.TestCase):
         cfg.write_text('[workspace]\nunknown=true')
         self.call("update.sh", success=False)
         self.assertEqual(self.call(self.cli, "list"), "")
+
+    def test_custom_git_workspace(self):
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                        GIT_AUTHOR_NAME="Demo", GIT_COMMITTER_NAME="Demo",
+                        GIT_AUTHOR_EMAIL="example@example.invalid", GIT_COMMITTER_EMAIL="example@example.invalid",
+                        GIT_ALLOW_PROTOCOL="file")
+        cfg = self.home / "options.toml"
+        cfg.write_text("""[workspace]
+root = "~/demo"
+worktrees = "tasks"
+docs = "notes"
+repositories = ["api"]
+[git]
+base_branch = "release"
+remote = "upstream"
+feature_pattern = "feat-{id}-{slug}"
+[integration]
+qa_directory = "acceptance"
+qa_prefix = "test"
+[agents]
+enabled = []
+""")
+        self.call("install.sh", "--config", cfg)
+        code = self.home / "demo"
+        remote = self.home / "remote"
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=code, env=self.env, text=True, stderr=subprocess.PIPE).strip()
+        git("init", "-qb", "release", remote)
+        git("-C", remote, "commit", "-qm", "base", "--allow-empty")
+        git("-C", remote, "branch", "test_2.0.0")
+        git("clone", "-qo", "upstream", remote, "api")
+        git("init", "-q", "hidden")
+        self.call(self.cli, "create", "42", "sample", "hidden", success=False)
+        self.call(self.cli, "create", "42", "sample", "api")
+        p = code / "tasks/feat-42-sample/api"
+        self.assertEqual(git("-C", p, "branch", "--show-current"), "feat-42-sample")
+        self.assertIn("已入 release", self.call(self.cli, "status", "42"))
+        docs = code / "notes/42-demo"
+        docs.mkdir()
+        (docs / "README.md").write_text("## 当前进度\n等待核对")
+        self.assertIn("等待核对", self.call(self.cli, "resume", "42"))
+        self.call(self.cli, "qa", "api", "--create")
+        self.assertEqual(git("-C", "tasks/acceptance/api", "branch", "--show-current"), "test_2.0.0")
+        self.call(self.cli, "sync", "--check")
+        self.call(self.cli, "create", "43", "retry", "api", "--hotfix")
+        self.assertIn("hotfix_43_retry", self.call(self.cli, "cleanup", "--plan"))
+        self.assertFalse((self.home / ".codex").exists())
+
+    def test_interactive_selection(self):
+        subprocess.run([self.tools / "install.sh", "--choose"], cwd=self.home, env=self.env,
+                       input="none\nn\nn\nn\nn\n", text=True, check=True, capture_output=True)
+        self.assertFalse((self.home / "code/AGENTS.md").exists())
+        self.assertFalse((self.home / "code/docs/templates").exists())
+        self.call("install.sh", "--check")
+        self.assertNotIn("javac", self.call(self.cli, "doctor"))

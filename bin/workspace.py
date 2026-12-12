@@ -35,7 +35,9 @@ def inventory(repo):
 def repositories():
     for marker in sorted(ROOT.glob("*/.git")):
         repo = marker.parent
-        if repo in (SOURCE, SHARED, W["docs"]) or (repo / "config/default.toml").is_file() and (repo / "bin/wt").is_file() or repo.is_symlink() or marker.is_symlink() or not marker.is_dir():
+        if repo in (SOURCE, SHARED, W["docs"]) or repo.is_symlink() or marker.is_symlink() or not marker.is_dir():
+            continue
+        if (repo / "config/default.toml").is_file() and (repo / "bin/wt").is_file():
             continue
         if not W["repositories"] or repo.name in W["repositories"]:
             yield repo
@@ -110,7 +112,7 @@ def moved_scripts(p):
     for script in folder.iterdir():
         if script.is_file() and not script.is_symlink() and script.stat().st_size < 131072:
             for line in script.read_bytes().splitlines():
-                if b"export NODE_PATH=" in line and b"/worktrees/" in line and os.fsencode(p) + b"/node_modules/" not in line:
+                if b"export NODE_PATH=" in line and os.fsencode("/" + SHARED.name + "/") in line and os.fsencode(p) + b"/node_modules/" not in line:
                     stale += 1
                     break
     return stale

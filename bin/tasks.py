@@ -134,12 +134,12 @@ def readmes(group):
     matches = [p for n in numbers for p in docs.glob(n + "-*/README.md") if p.is_file() and p.resolve() == p]
     # 按日期命名的工作区可能沿用上一个批次的日期，显式路径比日期可靠。
     if not group.isdigit() and (not matches or any(len(n) == 8 for n in numbers)):
-        pattern = re.compile(r"worktrees/" + re.escape(group) + r"(?![\w.-])")
+        pattern = re.compile(re.escape(SHARED.name + "/" + group) + r"(?![\w.-])")
         exact = [p for p in sorted(docs.glob("*/README.md")) if p.is_file() and p.resolve() == p
                  and pattern.search(p.read_text(errors="replace"))]
         if exact:
             return exact
-        matches = [p for p in matches if not re.search(r"worktrees/dev_\d+_", p.read_text())]
+        matches = [p for p in matches if not re.search(re.escape(SHARED.name + "/") + r"[\w.-]+/[^/ ]+", p.read_text(errors="replace"))]
     return matches
 
 

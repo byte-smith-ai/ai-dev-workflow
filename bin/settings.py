@@ -26,6 +26,10 @@ def load(*paths):
     for pattern in [g["feature_pattern"], g["hotfix_pattern"]]:
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*[_-]\{id\}[_-]\{slug\}", pattern):
             raise ValueError("分支格式应类似 dev_{id}_{slug}")
+    if not re.fullmatch(r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*", cfg["development"]["language"]):
+        raise ValueError("language 应为 zh-CN 等语言代码")
+    if g["base_branch"] in (env["qa_prefix"], env["dev_prefix"]):
+        raise ValueError("基线和集成分支不能同名")
     if env["qa_directory"] == env["dev_directory"] or env["qa_prefix"] == env["dev_prefix"]:
         raise ValueError("集成目录和分支前缀必须能区分环境")
     if any(x not in ("codex", "antigravity", "gemini", "claude") for x in cfg["agents"]["enabled"]):
