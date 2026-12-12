@@ -1,0 +1,8 @@
+[pstack]
+prefix = "pstack-"
+
+[agent-skills]
+prefix = "agent-"
+
+[ponytail]
+prefix = ""

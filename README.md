@@ -16,7 +16,7 @@
 面向 macOS，要求 Git 2.39+、Python 3.11+。核心 CLI 只用标准库。可先读 [安装内容和冲突策略](docs/快速开始.md)。安装器会预览或创建文件，遇到已有同名文件会停止。
 
 ```bash
-git clone https://github.com/lilei1992/ai-dev-workflow.git
+git clone https://github.com/byte-smith-ai/ai-dev-workflow.git
 cd ai-dev-workflow
 ./install.sh --dry-run
 ./install.sh
