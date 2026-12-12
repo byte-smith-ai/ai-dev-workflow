@@ -114,3 +114,12 @@ class Skills(unittest.TestCase):
         self.assertIn("定制说明", (self.home / ".agents" / target).read_text())
         with self.assertRaisesRegex(ValueError, "个人差异"):
             store.install({"demo": ["one"]}, update=True)
+
+    def test_preserve_upstream_readme_and_external_links(self):
+        url = "https://github.com/example/demo/tree/main/skills/one"
+        (self.repo / "README.md").write_text(f"[url]({url}) [local](./skills/one/SKILL.md)")
+        store.install({"demo": ["one"]})
+        folder = (self.home / ".agents/skills/demo-one").resolve().parents[1]
+        readme = (folder / "README.md").read_text()
+        self.assertIn(url, readme)
+        self.assertIn("./skills/demo-one/SKILL.md", readme)

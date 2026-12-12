@@ -21,8 +21,11 @@
 
 ## 可选第三方 Skills
 
+`v1.1.0` 可通过 [安装指南](Skills安装指南.md) 引用三个锁定上游。参阅 [角色选择](Skills使用场景.md) 和 [通用技能目录](通用技能迁移清单.md)。
+
 | 场景 | 上游 | 建议 |
 |---|---|---|
+| 架构反例、回归设计与影响评估 | [pstack](https://github.com/backnotprop/pstack) | 选 pstack-architect、pstack-tdd 或 pstack-blast-radius |
 | 找到过度设计 | [Ponytail](https://github.com/DietrichGebert/ponytail) | 先查已有实现和依赖，再做最小完整改动。保留必要验证 |
 | 需求、评审和调试 | [Agent Skills](https://github.com/addyosmani/agent-skills) | 按需选 spec-driven-development、code-review-and-quality、debugging-and-error-recovery、test-driven-development、git-workflow-and-versioning |
 | 浏览器行为回归 | [Playwright CLI](https://github.com/microsoft/playwright-cli) | 在离线测试站点检查用户操作。截图、Trace 和登录态不得随代码发布 |

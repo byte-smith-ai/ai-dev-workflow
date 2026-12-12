@@ -77,7 +77,7 @@ def extract(archive, dest):
     with tarfile.open(archive, "r:") as stream:
         for entry in stream:
             path = Path(entry.name)
-            if not path.parts or path.parts[0] not in {"LICENSE", "skills", "docs", "references", "agents", "scripts"}:
+            if not path.parts or path.parts[0] not in {"LICENSE", "README.md", "mirror-assets", "skills", "docs", "references", "agents", "scripts"}:
                 continue
             if path.is_absolute() or any(p.casefold() in ("..", ".git") for p in path.parts):
                 raise ValueError(f"无效上游路径 {path}")
@@ -100,7 +100,7 @@ def namespace(dest, names):
     if set(names) != {p.parent.name for p in root.glob("*/SKILL.md")}:
         raise ValueError("技能目录与登记清单不同，请审核上游版本")
     # 仅替换技能调用和技能目录，不改变普通文本、命令参数或外部 URL。
-    calls = re.compile(r"(?P<lead>\.\./|skills/|(?<![\w.:/-])[/\x24])(?P<skill>"
+    calls = re.compile(r"https?://[^\s>)\]]+|(?P<lead>\.\./|skills/|(?<![\w.:/-])[/\x24])(?P<skill>"
                        + "|".join(map(re.escape, names)) + r")(?![\w-])")
     for file in dest.rglob("*.md"):
         text = file.read_text()
@@ -110,7 +110,7 @@ def namespace(dest, names):
                 raise ValueError(f"上游技能名与目录不一致 {name}")
             text = text.replace(f"name: {name}\n", f"name: {names[name]}\n", 1)
         if any(a != b for a, b in names.items()):
-            text = calls.sub(lambda m: m["lead"] + names[m["skill"]], text)
+            text = calls.sub(lambda m: m["lead"] + names[m["skill"]] if m["skill"] else m[0], text)
         file.write_text(text)
     for name, alias in names.items():
         if name != alias:

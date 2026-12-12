@@ -5,6 +5,7 @@
 ```bash
 python3 -B -m unittest discover -s tests -b
 python3 -B examples/full-development-cycle/demo.py
+python3 -B examples/skills-demo.py
 python3 -B tests/audit.py
 git diff --check
 ```

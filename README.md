@@ -11,12 +11,37 @@
         核对差异 → 定向验证 → 人工授权交付 → 验收后归档
 ```
 
+## Skills 试用导航
+
+当前是 **v1.1.0 试用分支**。基础工作流自带 5 个技能，可按需加装 16 个通用技能和 92 个第三方技能。只想试用时，克隆本分支后执行 `python3 -B examples/skills-demo.py`，在两个临时用户目录间体验安装和恢复，不会碰到现有的 wt 或插件。
+
+| 我现在想做什么 | 先看这里 | 第一条命令 |
+|---|---|---|
+| 换一台电脑 | [换机指南](docs/换机指南.md) · [安装步骤](docs/Skills安装指南.md) | `./install.sh --dry-run` |
+| 已有 Codex 或 AGY 插件 | [冲突与优先级](docs/Skills冲突与优先级.md) | `python3 -B bin/wt skills doctor` |
+| 只装通用技能，离线可用 | [16 项技能与使用场景](docs/通用技能迁移清单.md) | `wt skills install builtin --dry-run` |
+| 按角色选一组 | [套餐及使用案例](docs/Skills使用场景.md) | `wt skills recommend --profile java` |
+| 单独引用开源技能包 | [来源与许可](skill-registry/README.md) · [固定版本](skill-registry/versions.lock.toml) | `wt skills install pstack --dry-run` |
+| 迁移个人定制 | [清单、导出与恢复](docs/Skills安装指南.md) | `wt skills restore --from ~/private-workflow/skills.toml --dry-run` |
+
+选一个适合的起点。**minimal** 3 项、**java** 12 项、**frontend** 9 项、**architect** 11 项、**full** 108 项。**personal** 从自己的配置目录读取。公共版不包含私人差异。已安装本分支的 wt 后可按以下顺序试用。
+
+```bash
+wt skills recommend
+wt skills install --profile minimal --dry-run
+wt skills install --profile minimal
+wt skills list
+wt skills doctor
+```
+
+安装是增量操作，现有入口冲突时会停止。第三方包使用固定提交和共享目录，安装期间不执行上游脚本。查看 `wt skills outdated` 后，按 [更新指南](docs/Skills安装指南.md) 使用 `wt skills update pstack`。导出用 `wt skills export --to ~/skills-export.toml`，仅包含选项和版本，私人覆盖文件需另存。
+
 ## 第一次使用
 
 面向 macOS，要求 Git 2.39+、Python 3.11+。核心 CLI 只用标准库。可先读 [安装内容和冲突策略](docs/快速开始.md)。安装器会预览或创建文件，遇到已有同名文件会停止。
 
 ```bash
-git clone https://github.com/byte-smith-ai/ai-dev-workflow.git
+git clone --branch v1.1.0 https://github.com/byte-smith-ai/ai-dev-workflow.git
 cd ai-dev-workflow
 ./install.sh --dry-run
 ./install.sh
